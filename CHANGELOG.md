@@ -15,7 +15,33 @@ copia la sección de la versión que se publica a la release de GitHub.
 ### Español
 
 - **Navegación más segura entre paneles**: los paneles que siguen el cursor permanecen abiertos brevemente al pasar entre controles relacionados, con una trayectoria diagonal estrecha hacia los paneles secundarios. Volver a un panel cancela el cierre pendiente y los controles permanecen abiertos al arrastrar sus deslizadores.
+## [0.1.93]
 
+### English
+
+- **Much lighter while music plays**: the neon frame and the bar used to follow the music by redrawing whole screens 30 times a second, which kept a CPU core busy (7–15% of the machine). They now follow it at 15 frames a second on the Balanced profile (8 on Max performance; Visual keeps 30), and the profile picture's heartbeat beats every 3.5 s instead of every 1.4 s.
+- **Drag from the desktop to pin works**: programs and shortcuts dragged from the desktop onto the bar are pinned (or put in the app folder under the pointer); the bar lights up while you hold them over it.
+- **Readable dashboard meters**: the CPU, memory and disk percentages are bigger, in the text colour and never cut off; the card is a little wider and the GB amounts clearer.
+- **The app's name centred after swapping**: with the app icons and the name swapped, the name sits in the middle of the gap between the bar's edge and the icons, not against the edge.
+
+### Español
+
+- **Mucho más ligero con música**: el marco neón y la barra seguían la música redibujando las pantallas enteras 30 veces por segundo, lo que mantenía ocupado un núcleo de la CPU (7–15 % del equipo). Ahora la siguen a 15 fotogramas por segundo en el perfil Equilibrado (8 en Máximo rendimiento; Visual mantiene 30), y el latido de la foto de perfil late cada 3,5 s en vez de cada 1,4 s.
+- **Arrastrar desde el escritorio para anclar ya funciona**: los programas y accesos directos arrastrados desde el escritorio a la barra se anclan (o van a la carpeta de apps bajo el puntero); la barra se ilumina mientras los mantienes encima.
+- **Medidores del panel legibles**: los porcentajes de CPU, memoria y disco son más grandes, en color de texto y nunca se cortan; la tarjeta es un poco más ancha y los GB se leen mejor.
+- **El nombre de la app centrado tras el intercambio**: con los iconos y el nombre intercambiados, el nombre queda en medio del hueco entre el borde de la barra y los iconos, no pegado al borde.
+
+## [0.1.92]
+
+### English
+
+- **Updates come from Norbanner again**: since 0.1.89, Settings looked for updates in a contributor's fork (and trusted its signing key) instead of this project, so 0.1.90 and 0.1.91 never showed up. Settings checks this project's releases with this project's key again. **If you have 0.1.89, 0.1.90 or 0.1.91, install 0.1.92 once by hand** (download `Norbanner-Setup.exe` from this release); updates then arrive on their own again.
+- Releases now refuse to publish if the updater points anywhere else or trusts a different key.
+
+### Español
+
+- **Las actualizaciones vuelven a llegar desde Norbanner**: desde la 0.1.89, Ajustes buscaba actualizaciones en el fork de un colaborador (y confiaba en su clave de firma) en vez de en este proyecto, así que la 0.1.90 y la 0.1.91 nunca aparecían. Ajustes vuelve a consultar las versiones de este proyecto con su propia clave. **Si tienes la 0.1.89, 0.1.90 o 0.1.91, instala la 0.1.92 a mano una vez** (descarga `Norbanner-Setup.exe` de esta versión); después las actualizaciones vuelven a llegar solas.
+- Las publicaciones ahora se niegan a salir si el actualizador apunta a otro sitio o confía en otra clave.
 ## [0.1.91]
 
 ### English
