@@ -6,6 +6,16 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [Unreleased]
+
+### English
+
+- **Safer popup navigation**: hover-driven panels now remain open briefly while moving between related controls, with a narrow diagonal path to secondary panels. Returning to a panel cancels its pending close, and sliders stay open while dragged.
+
+### Español
+
+- **Navegación más segura entre paneles**: los paneles que siguen el cursor permanecen abiertos brevemente al pasar entre controles relacionados, con una trayectoria diagonal estrecha hacia los paneles secundarios. Volver a un panel cancela el cierre pendiente y los controles permanecen abiertos al arrastrar sus deslizadores.
+
 ## [0.1.91]
 
 ### English

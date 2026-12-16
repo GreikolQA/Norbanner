@@ -267,6 +267,7 @@ pub struct Screen {
     pub bar_state: BarState,
     pub dash_state: DashState,
     pub osd_state: OsdState,
+    pub hover_closes: crate::modules::hover::HoverCloses,
     /// Another monitor continues past this edge: the pointer crosses it on
     /// its way there, so hovering it must not open anything.
     pub right_shared: bool,
@@ -405,6 +406,7 @@ impl Screen {
             bar_state: BarState::default(),
             dash_state: DashState::default(),
             osd_state: OsdState::default(),
+            hover_closes: crate::modules::hover::HoverCloses::default(),
             right_shared: false,
             top_shared: false,
             bar_width: Anim::new(-1.0),
@@ -707,6 +709,12 @@ impl Screen {
             (osd_left - osd_inner.x).max(0.0),
             osd_inner.h,
         );
+        let osd_y =
+            (center_y - oh / 2.0).clamp(osd_inner.y, (osd_inner.bottom() - oh).max(osd_inner.y));
+        let mixer_y = (center_y - mh / 2.0).clamp(
+            mixer_inner.y,
+            (mixer_inner.bottom() - mh).max(mixer_inner.y),
+        );
         let mixer_place = place(
             mixer_inner,
             Edge::Right,
@@ -934,8 +942,8 @@ impl Screen {
                 Edge::Left => Rect::new(inner.x, center_y - dh / 2.0, dw, dh),
                 Edge::Right => Rect::new(inner.right() - dw, center_y - dh / 2.0, dw, dh),
             },
-            osd_open: Rect::new(inner.right() - ow, center_y - oh / 2.0, ow, oh),
-            mixer_open: Rect::new(inner.right() - ow - mw, center_y - mh / 2.0, mw, mh),
+            osd_open: Rect::new(osd_inner.right() - ow, osd_y, ow, oh),
+            mixer_open: Rect::new(osd_left - mw, mixer_y, mw, mh),
             bar_width: bar_w,
             border,
             size: (w, h),

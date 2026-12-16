@@ -103,6 +103,7 @@ struct Level {
     /// The menu's card on screen, in physical pixels (the window adds the
     /// shadow around it).
     card: RECT,
+    parent_item: Option<RECT>,
     scale: f32,
     hover: Option<usize>,
     opened: Instant,
@@ -290,6 +291,7 @@ impl Menu<'_> {
             surface,
             items,
             card,
+            parent_item: parent,
             scale,
             hover: None,
             opened: Instant::now(),
@@ -343,6 +345,42 @@ impl Menu<'_> {
             })
             .collect()
     }
+}
+
+fn clear_pending_for_descendant(pending: &mut Option<(usize, usize, Instant)>, level: usize) {
+    if pending
+        .as_ref()
+        .is_some_and(|(pending_level, _, _)| level > *pending_level)
+    {
+        *pending = None;
+    }
+}
+
+fn in_submenu_corridor(point: POINT, parent: RECT, child: RECT, scale: f32) -> bool {
+    let parent = Rect::new(
+        parent.left as f32,
+        parent.top as f32,
+        (parent.right - parent.left) as f32,
+        (parent.bottom - parent.top) as f32,
+    );
+    let child_rect = Rect::new(
+        child.left as f32,
+        child.top as f32,
+        (child.right - child.left) as f32,
+        (child.bottom - child.top) as f32,
+    );
+    let edge = if child_rect.center().0 < parent.center().0 {
+        crate::modules::Edge::Right
+    } else {
+        crate::modules::Edge::Left
+    };
+    crate::modules::hover::reaches_panel(
+        (point.x as f32, point.y as f32),
+        child_rect,
+        Some(parent),
+        edge,
+        6.0 * scale,
+    )
 }
 
 fn draw(gpu: &Gpu, look: Look, level: &mut Level) {
@@ -507,6 +545,7 @@ impl Menu<'_> {
         match msg {
             WM_MOUSEMOVE => {
                 if let Some((level, row)) = hit {
+                    clear_pending_for_descendant(&mut self.pending, level);
                     self.set_hover(level, row);
                     // Resting on an item with a submenu opens it; on
                     // another item, deeper menus close after a moment.
@@ -525,9 +564,25 @@ impl Menu<'_> {
                             }
                         }
                     }
+                } else if let Some(level) =
+                    self.levels
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .find_map(|(level, child)| {
+                            child
+                                .parent_item
+                                .filter(|parent| {
+                                    in_submenu_corridor(point, *parent, child.card, child.scale)
+                                })
+                                .map(|_| level)
+                        })
+                {
+                    clear_pending_for_descendant(&mut self.pending, level);
                 }
                 Step::Stay
             }
+
             WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
                 if hit.is_none() {
                     Step::Close
@@ -685,5 +740,58 @@ impl Menu<'_> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entering_a_child_cancels_a_pending_parent_close() {
+        let mut pending = Some((0, usize::MAX, Instant::now()));
+
+        clear_pending_for_descendant(&mut pending, 1);
+
+        assert!(pending.is_none());
+    }
+
+    #[test]
+    fn a_parent_level_does_not_cancel_its_own_pending_change() {
+        let scheduled = Instant::now();
+        let mut pending = Some((1, usize::MAX, scheduled));
+
+        clear_pending_for_descendant(&mut pending, 1);
+
+        assert_eq!(pending, Some((1, usize::MAX, scheduled)));
+    }
+
+    #[test]
+    fn submenu_corridor_tracks_diagonal_pointer_motion() {
+        let parent = RECT {
+            left: 100,
+            top: 10,
+            right: 300,
+            bottom: 40,
+        };
+        let child = RECT {
+            left: 296,
+            top: 100,
+            right: 496,
+            bottom: 250,
+        };
+
+        assert!(in_submenu_corridor(
+            POINT { x: 303, y: 70 },
+            parent,
+            child,
+            1.0
+        ));
+        assert!(!in_submenu_corridor(
+            POINT { x: 500, y: 280 },
+            parent,
+            child,
+            1.0
+        ));
     }
 }

@@ -124,6 +124,8 @@ pub(crate) const TIMER_DESK_ANIM: usize = 8;
 const TIMER_AVATAR: usize = 9;
 /// A look at the pointer, a moment after a burst of mouse movement.
 const TIMER_POINTER: usize = 10;
+/// Closes hover-driven drawers after the pointer has left their safe region.
+const TIMER_HOVER_CLOSE: usize = 11;
 /// How often the pointer is looked at, at most, while the mouse moves.
 const POINTER_EVERY: Duration = Duration::from_millis(8);
 /// How long the poll keeps running after the mouse last moved (hover
@@ -776,23 +778,13 @@ fn bubble_reached(
     let Some((x, y)) = pointer else {
         return false;
     };
-    match edge {
-        // The near side (toward the bar) is left open for the crossing.
-        Edge::Left => x <= bubble.right() && y >= bubble.y && y <= bubble.bottom(),
-        Edge::Right => x >= bubble.x && y >= bubble.y && y <= bubble.bottom(),
-        Edge::Top => {
-            x >= bubble.x
-                && x <= bubble.right()
-                && y >= button.map_or(bubble.y, |r| r.y)
-                && y <= bubble.bottom()
-        }
-        Edge::Bottom => {
-            x >= bubble.x
-                && x <= bubble.right()
-                && y >= bubble.y
-                && y <= button.map_or(bubble.bottom(), |r| r.bottom())
-        }
-    }
+    crate::modules::hover::reaches_panel(
+        (x, y),
+        bubble,
+        button,
+        edge,
+        crate::modules::hover::CORRIDOR_MARGIN,
+    )
 }
 
 /// Whether `runas` can work on this app id: it needs a file behind it, and
@@ -4542,7 +4534,7 @@ impl App {
                 };
                 let (lx, ly) = self.screens[i].to_logical(x, y);
                 let screen = &mut self.screens[i];
-                screen.drag = None;
+                let was_dragging = screen.drag.take().is_some();
                 let pressed = screen.pressed.take();
                 screen.dirty = true;
                 screen.bar_drop = false;
@@ -4608,6 +4600,9 @@ impl App {
                     && pressed == released
                 {
                     self.perform(pressed);
+                }
+                if was_dragging {
+                    self.hover(Instant::now());
                 }
             }
             Event::Wheel { hwnd, x, y, delta } => {
@@ -4899,6 +4894,13 @@ impl App {
                 // SAFETY: One-shot: stop it.
                 unsafe {
                     let _ = KillTimer(Some(self.control), TIMER_OSD);
+                }
+                self.hover(now);
+            }
+            Event::Timer(TIMER_HOVER_CLOSE) => {
+                // SAFETY: One-shot: stop it.
+                unsafe {
+                    let _ = KillTimer(Some(self.control), TIMER_HOVER_CLOSE);
                 }
                 self.hover(now);
             }
@@ -5677,6 +5679,7 @@ impl App {
             let bar_edge = Edge::from(config.bar.side);
             let p = screen.placements;
             if screen.is_fullscreen {
+                screen.hover_closes.clear();
                 continue;
             }
             // Dashboard: the edge it opens from, and the drawer itself.
@@ -5693,6 +5696,8 @@ impl App {
                 };
                 let shown = if screen.dashboard.wanted {
                     clip_len.max(open_len * 0.5)
+                } else if screen.dashboard.animating(now) {
+                    clip_len
                 } else {
                     0.0
                 };
@@ -5726,40 +5731,64 @@ impl App {
                         }
                     });
                 if screen.dashboard_pinned {
+                    screen.hover_closes.dashboard.clear();
                     if inside {
                         screen.dashboard_pinned = false;
                     }
-                } else if inside != screen.dashboard.wanted {
-                    screen.dashboard.set(inside, scale, now);
-                    if !inside {
+                } else {
+                    let want =
                         screen
-                            .dash_state
-                            .select(crate::modules::dashboard::Page::Dashboard, now);
+                            .hover_closes
+                            .dashboard
+                            .update(screen.dashboard.wanted, inside, now);
+                    if want != screen.dashboard.wanted {
+                        screen.dashboard.set(want, scale, now);
+                        if !want {
+                            screen
+                                .dash_state
+                                .select(crate::modules::dashboard::Page::Dashboard, now);
+                        }
+                        screen.dirty = true;
                     }
-                    screen.dirty = true;
                 }
+            } else {
+                screen.hover_closes.dashboard.clear();
             }
             // OSD: the right edge beside it, the drawer itself, or a recent
             // volume change.
             if config.osd.enabled {
                 let (w, _) = p.size;
                 let open = p.osd_open;
-                let shown = if screen.osd.wanted { open.w } else { 0.0 };
+                let shown = if screen.osd.wanted { p.osd.clip.w } else { 0.0 };
                 let reachable = screen.osd.wanted || !screen.right_shared;
-                // With the mixer out, its bubble counts as part of the OSD.
-                let mix = p.mixer_open;
                 let mixing = screen.mixer.wanted;
                 let hovered = reachable
                     && pointer.is_some_and(|(x, y)| {
+                        let point = (x, y);
                         (x > w - p.border.max(3.0) - shown && y >= open.y && y <= open.bottom())
+                            || p.osd.clip.contains(x, y)
                             || (mixing
-                                && x >= mix.x - 8.0
-                                && y >= mix.y - 8.0
-                                && y <= mix.bottom() + 8.0)
+                                && (crate::modules::hover::reaches_panel(
+                                    point,
+                                    p.mixer.clip,
+                                    Some(p.osd.clip),
+                                    Edge::Right,
+                                    crate::modules::hover::CORRIDOR_MARGIN,
+                                ) || crate::modules::hover::reaches_panel(
+                                    point,
+                                    p.mixer_open,
+                                    Some(p.osd.clip),
+                                    Edge::Right,
+                                    crate::modules::hover::CORRIDOR_MARGIN,
+                                )))
                     });
                 let timed = screen.osd_state.until.is_some_and(|until| now < until);
                 let dragging = screen.drag.is_some();
-                let want = hovered || timed || dragging;
+                let want = screen.hover_closes.osd.update(
+                    screen.osd.wanted,
+                    hovered || timed || dragging,
+                    now,
+                );
                 if want != screen.osd.wanted {
                     screen.osd.set(want, scale, now);
                     screen.dirty = true;
@@ -5768,6 +5797,8 @@ impl App {
                     screen.mixer.set(false, scale, now);
                     screen.dirty = true;
                 }
+            } else {
+                screen.hover_closes.osd.clear();
             }
             // Update bubble: out while a newer version waits.
             let want = self.state.update.is_some();
@@ -5778,11 +5809,11 @@ impl App {
             // Background apps bubble: over the tray button or the bubble.
             {
                 let button = screen.bar_state.tray;
-                let bubble = p.tray.content;
+                let bubble = p.tray.clip;
                 let over_button =
                     button.is_some_and(|r| pointer.is_some_and(|(x, y)| r.contains(x, y)));
-                let over_bubble =
-                    screen.tray.wanted && bubble_reached(pointer, bubble, button, bar_edge);
+                let over_bubble = (screen.tray.wanted || screen.tray.animating(now))
+                    && bubble_reached(pointer, bubble, button, bar_edge);
                 // Not over a panel that is open (Wi-Fi, Bluetooth, battery,
                 // the launcher): it would cover it, and the pointer moving
                 // over the panel would keep it out.
@@ -5790,7 +5821,11 @@ impl App {
                     || screen.bluetooth.wanted
                     || screen.battery.wanted
                     || screen.launcher.wanted;
-                let want = (over_button || over_bubble) && !panel_open;
+                let want = screen.hover_closes.tray.update(
+                    screen.tray.wanted,
+                    (over_button || over_bubble) && !panel_open,
+                    now,
+                );
                 if want != screen.tray.wanted {
                     screen.tray.set(want, scale, now);
                     screen.dirty = true;
@@ -5802,7 +5837,7 @@ impl App {
             // Session bubble: over the power button or the bubble, unless a
             // click or a shortcut opened it (then it stays).
             if config.session.enabled && !screen.session_pinned {
-                let bubble = p.session.content;
+                let bubble = p.session.clip;
                 let over_button = screen
                     .bar_state
                     .power
@@ -5815,11 +5850,17 @@ impl App {
                     || screen.bluetooth.wanted
                     || screen.mixer.wanted
                     || screen.launcher.wanted;
-                let want = !busy && (over_button || over_bubble);
+                let want = screen.hover_closes.session.update(
+                    screen.session.wanted,
+                    !busy && (over_button || over_bubble),
+                    now,
+                );
                 if want != screen.session.wanted {
                     screen.session.set(want, scale, now);
                     screen.dirty = true;
                 }
+            } else {
+                screen.hover_closes.session.clear();
             }
             // Windows panel: over an app tile (which one it lists follows
             // the pointer), or over the panel itself.
@@ -5833,8 +5874,8 @@ impl App {
                         .find(|(rect, app)| rect.contains(x, y) && !app.windows.is_empty())
                         .cloned()
                 });
-                let panel = p.windows.content;
-                let over_panel = screen.windows.wanted
+                let panel = p.windows.clip;
+                let over_panel = (screen.windows.wanted || screen.windows.animating(now))
                     && bubble_reached(
                         pointer,
                         panel,
@@ -5852,7 +5893,11 @@ impl App {
                         wanted_previews = Some(app.windows.clone());
                     }
                 }
-                let want = tile.is_some() || over_panel;
+                let want = screen.hover_closes.windows.update(
+                    screen.windows.wanted,
+                    tile.is_some() || over_panel,
+                    now,
+                );
                 if want != screen.windows.wanted {
                     screen.windows.set(want, scale, now);
                     screen.dirty = true;
@@ -5884,15 +5929,19 @@ impl App {
                         .find(|(_, n)| *n == k)
                         .map(|(r, _)| *r)
                 });
-                let over_bubble = screen.folder.wanted
-                    && bubble_reached(pointer, p.folder.content, anchor, bar_edge);
+                let over_bubble = (screen.folder.wanted || screen.folder.animating(now))
+                    && bubble_reached(pointer, p.folder.clip, anchor, bar_edge);
                 if let Some((_, k)) = tile
                     && screen.bar_state.folder_open != Some(k)
                 {
                     screen.bar_state.folder_open = Some(k);
                     screen.dirty = true;
                 }
-                let want = (tile.is_some() || over_bubble) && !screen.launcher.wanted;
+                let want = screen.hover_closes.folder.update(
+                    screen.folder.wanted,
+                    (tile.is_some() || over_bubble) && !screen.launcher.wanted,
+                    now,
+                );
                 if want != screen.folder.wanted {
                     screen.folder.set(want, scale, now);
                     screen.dirty = true;
@@ -5925,6 +5974,24 @@ impl App {
         }
         if wanted_tray {
             self.request_tray();
+        }
+        let next_close = self
+            .screens
+            .iter()
+            .filter(|screen| !screen.is_fullscreen)
+            .filter_map(|screen| screen.hover_closes.next_deadline())
+            .min();
+        // SAFETY: One-shot timer on the shell's control window.
+        unsafe {
+            if let Some(deadline) = next_close {
+                let delay = deadline
+                    .saturating_duration_since(now)
+                    .as_millis()
+                    .clamp(1, u128::from(u32::MAX)) as u32;
+                SetTimer(Some(self.control), TIMER_HOVER_CLOSE, delay, None);
+            } else {
+                let _ = KillTimer(Some(self.control), TIMER_HOVER_CLOSE);
+            }
         }
     }
 
